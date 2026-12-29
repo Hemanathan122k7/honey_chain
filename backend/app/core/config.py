@@ -49,8 +49,26 @@ class Settings(BaseSettings):
             env_url = os.getenv("DATABASE_URL")
             if env_url:
                 self.DATABASE_URL = env_url
+            elif os.getenv("VERCEL"):
+                self.DATABASE_URL = "sqlite+aiosqlite:////tmp/honeychain.db"
             else:
                 self.DATABASE_URL = "sqlite+aiosqlite:///./honeychain.db"
+
+        # Normalize postgres:// or postgresql:// URLs (e.g., Neon/Supabase) for asyncpg
+        if self.DATABASE_URL.startswith("postgres://"):
+            self.DATABASE_URL = self.DATABASE_URL.replace("postgres://", "postgresql+asyncpg://", 1)
+        elif self.DATABASE_URL.startswith("postgresql://"):
+            self.DATABASE_URL = self.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://", 1)
+
+        # Ensure writable directories and CORS origin when deployed on Vercel
+        if os.getenv("VERCEL"):
+            if self.MODEL_DIR == "ml_models":
+                self.MODEL_DIR = "/tmp/ml_models"
+            vercel_url = os.getenv("VERCEL_URL")
+            if vercel_url:
+                origin = f"https://{vercel_url}"
+                if origin not in self.BACKEND_CORS_ORIGINS:
+                    self.BACKEND_CORS_ORIGINS = [*self.BACKEND_CORS_ORIGINS, origin]
         return self
 
     @property

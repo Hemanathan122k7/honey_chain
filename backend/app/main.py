@@ -4,6 +4,7 @@ FastAPI application factory — updated with lifespan DB init, WebSocket, schedu
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -73,14 +74,17 @@ async def lifespan(app: FastAPI):
     # --- 3. WebSocket state ---
     app.state.ws_bus = ws_manager
 
-    # --- 4. Start background scheduler ---
-    from app.workers.scheduler import start_scheduler, stop_scheduler
-    start_scheduler()
+    # --- 4. Start background scheduler (local/persistent server only) ---
+    is_serverless = bool(os.getenv("VERCEL"))
+    if not is_serverless:
+        from app.workers.scheduler import start_scheduler, stop_scheduler
+        start_scheduler()
 
     yield
 
     # --- Shutdown ---
-    stop_scheduler()
+    if not is_serverless:
+        stop_scheduler()
 
 
 def create_app() -> FastAPI:
