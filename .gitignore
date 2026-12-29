@@ -1,0 +1,32 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local database & ML artifacts
+*.db
+*.sqlite
+*.sqlite3
+ml_models/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/

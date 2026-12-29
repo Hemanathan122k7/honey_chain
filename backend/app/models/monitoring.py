@@ -1,0 +1,133 @@
+"""
+ORM models — hive monitoring records, yield predictions, harvest records, notifications.
+Cross-DB compatible primary keys.
+"""
+from __future__ import annotations
+
+from datetime import datetime, date
+
+from sqlalchemy import (
+    Boolean, Date, DateTime, Float, ForeignKey,
+    Integer, JSON, String, Text, func
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import Enum as SAEnum
+
+from app.core.enums import HiveStatus, NotificationSeverity, NotificationStatus, PredictionTier
+from app.db.session import Base
+
+
+class HiveMonitoringRecord(Base):
+    """
+    Periodic snapshot of computed hive health state.
+    Written by the health engine worker, not by the ingestion path.
+    """
+    __tablename__ = "hive_monitoring_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, index=True)
+    hive_id: Mapped[int] = mapped_column(Integer, ForeignKey("hives.id", ondelete="CASCADE"), nullable=False, index=True)
+
+    status: Mapped[HiveStatus] = mapped_column(SAEnum(HiveStatus, name="hive_status"), nullable=False)
+    temperature_c: Mapped[float | None] = mapped_column(Float)
+    humidity_pct: Mapped[float | None] = mapped_column(Float)
+    weight_kg: Mapped[float | None] = mapped_column(Float)
+    sound_level: Mapped[float | None] = mapped_column(Float)
+    net_honey_estimate_kg: Mapped[float | None] = mapped_column(Float)
+
+    explanations: Mapped[list | None] = mapped_column(JSON)
+    recommendations: Mapped[list | None] = mapped_column(JSON)
+
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    hive: Mapped["Hive"] = relationship("Hive", back_populates="monitoring_records")
+
+
+class YieldPrediction(Base):
+    """
+    Result of a honey yield prediction run (preliminary or ML).
+    """
+    __tablename__ = "yield_predictions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, index=True)
+    hive_id: Mapped[int] = mapped_column(Integer, ForeignKey("hives.id", ondelete="CASCADE"), nullable=False, index=True)
+
+    tier: Mapped[PredictionTier] = mapped_column(SAEnum(PredictionTier, name="prediction_tier"), nullable=False)
+    model_version: Mapped[str | None] = mapped_column(String(64))
+
+    estimated_honey_kg: Mapped[float | None] = mapped_column(Float)
+    daily_growth_kg: Mapped[float | None] = mapped_column(Float)
+    weekly_growth_kg: Mapped[float | None] = mapped_column(Float)
+    predicted_yield_kg: Mapped[float | None] = mapped_column(Float)
+    expected_harvest_date: Mapped[date | None] = mapped_column(Date)
+    readiness_pct: Mapped[float | None] = mapped_column(Float)
+    confidence_score: Mapped[float | None] = mapped_column(Float)
+    confidence_reason: Mapped[str | None] = mapped_column(Text)
+
+    mae: Mapped[float | None] = mapped_column(Float)
+    rmse: Mapped[float | None] = mapped_column(Float)
+    training_set_size: Mapped[int | None] = mapped_column(Integer)
+    feature_names: Mapped[list | None] = mapped_column(JSON)
+
+    recommendations: Mapped[list | None] = mapped_column(JSON)
+    assumptions: Mapped[dict | None] = mapped_column(JSON)
+
+    predicted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    hive: Mapped["Hive"] = relationship("Hive", back_populates="yield_predictions")
+
+
+class HarvestRecord(Base):
+    """
+    Actual harvest event recorded by the beekeeper.
+    """
+    __tablename__ = "harvest_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, index=True)
+    hive_id: Mapped[int] = mapped_column(Integer, ForeignKey("hives.id", ondelete="CASCADE"), nullable=False, index=True)
+    recorded_by_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False)
+
+    harvest_date: Mapped[date] = mapped_column(Date, nullable=False)
+    quantity_kg: Mapped[float] = mapped_column(Float, nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    weight_before_kg: Mapped[float | None] = mapped_column(Float)
+    weight_after_kg: Mapped[float | None] = mapped_column(Float)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    hive: Mapped["Hive"] = relationship("Hive", back_populates="harvest_records")
+    recorded_by: Mapped["User"] = relationship("User")
+
+
+class Notification(Base):
+    """
+    Alert/notification generated by the health engine.
+    """
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, index=True)
+    hive_id: Mapped[int] = mapped_column(Integer, ForeignKey("hives.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+
+    severity: Mapped[NotificationSeverity] = mapped_column(SAEnum(NotificationSeverity, name="notification_severity"), nullable=False)
+    status: Mapped[NotificationStatus] = mapped_column(SAEnum(NotificationStatus, name="notification_status"),
+                                                        nullable=False, default=NotificationStatus.ACTIVE)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    explanation: Mapped[str | None] = mapped_column(Text)
+    recommended_action: Mapped[str | None] = mapped_column(Text)
+
+    alert_type: Mapped[str | None] = mapped_column(String(64), index=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    hive: Mapped["Hive"] = relationship("Hive", back_populates="notifications")
+    user: Mapped["User"] = relationship("User")
